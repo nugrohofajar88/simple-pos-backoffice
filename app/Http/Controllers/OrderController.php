@@ -4,14 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Support\Contracts\WhatsappGateway;
+use App\Support\OrderConfirmationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class OrderController extends Controller
 {
-    public function __construct(private readonly WhatsappGateway $whatsapp)
+    public function __construct(private readonly OrderConfirmationService $confirmation)
     {
     }
 
@@ -111,24 +111,15 @@ class OrderController extends Controller
      */
     public function confirm(Request $request, Order $order): RedirectResponse
     {
-        if ($order->status !== 'pending_confirmation') {
-            return back()->with('error', 'Order ini sudah diproses, tidak bisa dikonfirmasi lagi.');
-        }
-
         $validated = $request->validate([
             'delivery_fee' => ['nullable', 'integer', 'min:0'],
         ]);
 
-        $deliveryFee = $order->fulfillment_method === 'delivery' ? (int) ($validated['delivery_fee'] ?? 0) : 0;
-
-        $order->update([
-            'delivery_fee' => $deliveryFee,
-            'total' => (int) $order->subtotal + $deliveryFee,
-            'status' => 'confirmed',
-            'confirmed_at' => now(),
-        ]);
-
-        $this->notifyCustomerConfirmed($order->fresh());
+        try {
+            $this->confirmation->confirm($order, (int) ($validated['delivery_fee'] ?? 0));
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return back()->with('status', "Order {$order->order_number} dikonfirmasi & customer sudah dikabari via WA.");
     }
@@ -148,11 +139,11 @@ class OrderController extends Controller
     /** Tolak/batalkan pesanan tamu (belum bayar apa pun, jadi cukup diubah statusnya). */
     public function reject(Order $order): RedirectResponse
     {
-        if (! in_array($order->status, ['pending_confirmation', 'confirmed'], true)) {
-            return back()->with('error', 'Order ini tidak bisa dibatalkan dari sini.');
+        try {
+            $this->confirmation->reject($order);
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
         }
-
-        $order->update(['status' => 'voided']);
 
         return back()->with('status', "Order {$order->order_number} dibatalkan.");
     }
@@ -171,33 +162,5 @@ class OrderController extends Controller
         ]);
 
         return back()->with('status', 'Data pemesan diperbarui.');
-    }
-
-    private function notifyCustomerConfirmed(Order $order): void
-    {
-        $phone = trim((string) $order->customer_phone);
-        if ($phone === '') {
-            return;
-        }
-
-        $fulfillment = $order->fulfillment_method === 'delivery'
-            ? 'Pesananmu akan diantar ke: '.$order->delivery_address
-            : 'Pesananmu bisa diambil di kedai.';
-
-        $ongkirLine = $order->delivery_fee > 0
-            ? "\nOngkir: Rp".number_format((int) $order->delivery_fee, 0, ',', '.')
-            : '';
-
-        $message = "🎉 Pesanan *{$order->order_number}* sudah *dikonfirmasi*!\n\n"
-            ."Subtotal: Rp".number_format((int) $order->subtotal, 0, ',', '.')
-            .$ongkirLine
-            ."\n*Total: Rp".number_format((int) $order->total, 0, ',', '.')."*\n\n"
-            .$fulfillment."\n\nTerima kasih sudah pesan! ☕";
-
-        try {
-            $this->whatsapp->sendMessage($phone, $message);
-        } catch (\Throwable $e) {
-            report($e);
-        }
     }
 }
