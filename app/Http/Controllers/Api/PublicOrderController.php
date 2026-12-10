@@ -145,8 +145,7 @@ class PublicOrderController extends Controller
             ."{$fulfillment}\n\n"
             ."{$lines}\n\n"
             ."Subtotal: Rp".number_format((int) $order->subtotal, 0, ',', '.')
-            .($order->note ? "\nCatatan: {$order->note}" : '')
-            ."\n\nSilakan konfirmasi pesanan ini dari panel admin.";
+            .($order->note ? "\nCatatan: {$order->note}" : '');
 
         $method = Setting::getValue('admin_notification_method', 'gateway');
 
