@@ -76,6 +76,7 @@ class SyncService
                         'cost_price' => $itemData['costPrice'] ?? 0,
                         'qty' => $itemData['qty'],
                         'note' => $itemData['note'] ?? null,
+                        'recipient_name' => $itemData['recipientName'] ?? null,
                         'printed' => $itemData['printed'] ?? false,
                         'mobile_created_at' => $itemData['createdAt'] ?? $orderData['createdAt'],
                     ]);

@@ -56,6 +56,9 @@
                 <div class="flex justify-between font-body-md text-body-md">
                     <div>
                         <div class="font-medium text-on-surface">{{ $item->qty }}x {{ $item->product_name }}</div>
+                        @if ($item->recipient_name && $item->recipient_name !== $order->customer_name)
+                            <div class="font-body-sm text-body-sm text-outline italic">Untuk: {{ $item->recipient_name }}</div>
+                        @endif
                         @if ($item->modifiers->isNotEmpty())
                             <div class="font-body-sm text-body-sm text-on-surface-variant">{{ $item->modifiers->pluck('modifier_option_name')->join(', ') }}</div>
                         @endif

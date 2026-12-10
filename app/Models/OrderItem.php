@@ -19,6 +19,7 @@ class OrderItem extends Model
         'cost_price',
         'qty',
         'note',
+        'recipient_name',
         'printed',
         'mobile_created_at',
     ];

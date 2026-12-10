@@ -39,6 +39,7 @@ class OrderController extends Controller
                         'costPrice' => $i->cost_price,
                         'qty' => $i->qty,
                         'note' => $i->note,
+                        'recipientName' => $i->recipient_name,
                         'printed' => $i->printed,
                         'createdAt' => $i->mobile_created_at->toIso8601String(),
                         'modifiers' => $i->modifiers->map(fn (OrderItemModifier $m) => [
