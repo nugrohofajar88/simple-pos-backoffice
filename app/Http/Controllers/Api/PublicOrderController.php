@@ -96,22 +96,30 @@ class PublicOrderController extends Controller
             'items' => $validated['items'],
         ]);
 
-        $this->notifyAdminOfNewOrder($order);
+        $whatsappUrl = $this->notifyAdminOfNewOrder($order);
 
         return response()->json([
             'data' => [
                 'orderNumber' => $order->order_number,
                 'total' => (int) $order->total,
+                'whatsappUrl' => $whatsappUrl,
             ],
             'message' => 'Pesanan diterima, menunggu konfirmasi admin.',
         ], 201);
     }
 
-    private function notifyAdminOfNewOrder(\App\Models\Order $order): void
+    /**
+     * 'gateway': kirim otomatis via Fonnte (admin gak perlu ngapa-ngapain).
+     * 'manual': TIDAK dikirim dari server - balikin link wa.me biar CUSTOMER
+     * sendiri yg kirim dari WA-nya (jadi ada jejak chat di sisi customer juga,
+     * gak cuma lewat diam-diam di gateway admin).
+     * Return null kalau admin_whatsapp belum diisi (gak ada yg bisa dituju).
+     */
+    private function notifyAdminOfNewOrder(\App\Models\Order $order): ?string
     {
         $adminPhone = trim((string) Setting::getValue('admin_whatsapp', ''));
         if ($adminPhone === '') {
-            return;
+            return null;
         }
 
         $lines = $order->items->map(
@@ -132,10 +140,29 @@ class PublicOrderController extends Controller
             .($order->note ? "\nCatatan: {$order->note}" : '')
             ."\n\nSilakan konfirmasi pesanan ini dari panel admin.";
 
+        $method = Setting::getValue('admin_notification_method', 'gateway');
+
+        if ($method === 'manual') {
+            return 'https://wa.me/'.$this->normalizePhone($adminPhone).'?text='.rawurlencode($message);
+        }
+
         try {
             app(WhatsappGateway::class)->sendMessage($adminPhone, $message);
         } catch (\Throwable $e) {
             report($e);
         }
+
+        return null;
+    }
+
+    /** Fonnte terima 08xx maupun 62xx; wa.me butuh format 62xx (tanpa +/0 di depan). */
+    private function normalizePhone(string $phone): string
+    {
+        $p = preg_replace('/[^0-9]/', '', $phone) ?? '';
+        if (str_starts_with($p, '0')) {
+            $p = '62'.substr($p, 1);
+        }
+
+        return $p;
     }
 }

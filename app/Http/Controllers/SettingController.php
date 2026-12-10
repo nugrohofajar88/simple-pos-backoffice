@@ -31,19 +31,29 @@ class SettingController extends Controller
             'initialCapital' => (int) Setting::getValue('initial_capital', 0),
             'hasToken' => auth()->user()->tokens()->where('name', 'mobile-sync')->exists(),
             'adminWhatsapp' => Setting::getValue('admin_whatsapp', ''),
+            'adminNotificationMethod' => Setting::getValue('admin_notification_method', 'gateway'),
         ]);
     }
 
-    /** No. WA admin/barista - tujuan notifikasi otomatis saat pesanan tamu (self-order) masuk. */
+    /**
+     * No. WA admin/barista + cara notifikasi pesanan tamu (self-order) baru masuk:
+     * - gateway: otomatis via Fonnte, admin gak perlu ngapa-ngapain.
+     * - manual: TIDAK dikirim otomatis - customer sendiri yg kirim via tombol wa.me
+     *   di halaman konfirmasi (lihat PublicOrderController), jadi ada jejak chat
+     *   di WA customer juga (concern: kalau full otomatis, customer gak ada catatan
+     *   apa yg dia pesan).
+     */
     public function updateAdminWhatsapp(Request $request): RedirectResponse
     {
         $validated = $request->validate([
             'admin_whatsapp' => ['nullable', 'string', 'max:20', 'regex:/^[0-9+\-\s]*$/'],
+            'admin_notification_method' => ['required', 'in:gateway,manual'],
         ]);
 
         Setting::setValue('admin_whatsapp', trim((string) ($validated['admin_whatsapp'] ?? '')));
+        Setting::setValue('admin_notification_method', $validated['admin_notification_method']);
 
-        return back()->with('status', 'Nomor WA admin berhasil disimpan.');
+        return back()->with('status', 'Pengaturan notifikasi WA berhasil disimpan.');
     }
 
     public function generateToken(Request $request): RedirectResponse

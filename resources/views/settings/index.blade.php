@@ -40,18 +40,32 @@
 
     <div class="mt-6 bg-surface-container-lowest rounded-xl shadow-sm p-4">
         <h2 class="font-title-md text-title-md font-semibold text-on-surface mb-1">Notifikasi WA Pesanan Tamu</h2>
-        <p class="font-body-sm text-body-sm text-on-surface-variant mb-3">No. WA admin/barista yang dikabari otomatis setiap ada pesanan baru dari situs self-order.</p>
-        <form method="POST" action="{{ route('settings.admin-whatsapp') }}" class="flex flex-col sm:flex-row gap-2 max-w-md">
+        <p class="font-body-sm text-body-sm text-on-surface-variant mb-3">No. WA admin/barista yang dikabari setiap ada pesanan baru dari situs self-order.</p>
+        <form method="POST" action="{{ route('settings.admin-whatsapp') }}" class="max-w-md">
             @csrf
             <input type="text" name="admin_whatsapp" value="{{ old('admin_whatsapp', $adminWhatsapp) }}" placeholder="08123456789"
-                   class="flex-1 rounded-lg border border-outline-variant px-3 py-2 text-body-md">
+                   class="w-full rounded-lg border border-outline-variant px-3 py-2 text-body-md mb-3">
+            @error('admin_whatsapp')
+                <p class="font-body-sm text-body-sm text-error mb-3">{{ $message }}</p>
+            @enderror
+
+            <div class="flex flex-col gap-2 mb-3">
+                <label class="flex items-start gap-2 font-body-sm text-body-sm text-on-surface">
+                    <input type="radio" name="admin_notification_method" value="gateway" class="mt-1"
+                           {{ old('admin_notification_method', $adminNotificationMethod) === 'gateway' ? 'checked' : '' }}>
+                    <span><span class="font-medium">Otomatis (gateway Fonnte)</span> - pesan langsung terkirim ke admin dari server, gak perlu apa-apa dari customer.</span>
+                </label>
+                <label class="flex items-start gap-2 font-body-sm text-body-sm text-on-surface">
+                    <input type="radio" name="admin_notification_method" value="manual" class="mt-1"
+                           {{ old('admin_notification_method', $adminNotificationMethod) === 'manual' ? 'checked' : '' }}>
+                    <span><span class="font-medium">Manual (customer kirim sendiri)</span> - halaman konfirmasi kasih tombol wa.me, customer yg tekan kirim. Gak butuh Fonnte, dan customer punya catatan chat pesanannya sendiri.</span>
+                </label>
+            </div>
+
             <button type="submit" class="inline-flex items-center justify-center gap-1.5 bg-primary text-on-primary font-label-lg text-label-lg px-4 py-2 rounded-xl">
                 Simpan
             </button>
         </form>
-        @error('admin_whatsapp')
-            <p class="font-body-sm text-body-sm text-error mt-2">{{ $message }}</p>
-        @enderror
     </div>
 
     <div class="mt-6 bg-surface-container-lowest border border-error rounded-xl p-4">
