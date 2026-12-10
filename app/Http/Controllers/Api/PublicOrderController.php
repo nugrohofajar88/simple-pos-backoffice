@@ -8,12 +8,10 @@ use App\Models\ModifierGroup;
 use App\Models\ModifierOption;
 use App\Models\Product;
 use App\Models\Setting;
-use App\Support\Contracts\WhatsappGateway;
 use App\Support\OrderCreationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 /**
  * Endpoint PUBLIK (tanpa auth:sanctum) khusus utk situs self-order pelanggan
@@ -67,7 +65,14 @@ class PublicOrderController extends Controller
         ]);
     }
 
-    /** Order tamu (self-order) - status awal SELALU pending_confirmation, ongkir ditentukan admin belakangan. */
+    /**
+     * Order tamu (self-order) TIDAK pernah disimpan ke DB - cuma dihitung
+     * (harga/modifier divalidasi dari data server, bukan dipercaya dari client),
+     * lalu diformat jadi pesan WA siap-kirim (link wa.me). Customer sendiri yang
+     * kirim ke admin dari WA-nya, lalu admin nego langsung via chat (alamat,
+     * shareloc, jumlah, validasi bukan iseng) - order BARU masuk sistem kalau
+     * admin input manual lewat app, sama persis kayak order kasir biasa.
+     */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -84,38 +89,20 @@ class PublicOrderController extends Controller
             'items.*.modifierOptionIds.*' => ['integer'],
         ]);
 
-        $order = $this->orders->create([
-            'source' => 'app',
-            'status' => 'pending_confirmation',
-            'paymentMethod' => 'Belum Ditentukan',
-            'customerName' => $validated['customer_name'],
-            'customerPhone' => $validated['customer_phone'],
-            'fulfillmentMethod' => $validated['fulfillment_method'],
-            'deliveryAddress' => $validated['delivery_address'] ?? null,
-            'note' => $validated['note'] ?? null,
-            'items' => $validated['items'],
-        ]);
-
-        $whatsappUrl = $this->notifyAdminOfNewOrder($order);
+        ['subtotal' => $subtotal, 'prepared' => $prepared] = $this->orders->calculateItems($validated['items']);
 
         return response()->json([
             'data' => [
-                'orderNumber' => $order->order_number,
-                'total' => (int) $order->total,
-                'whatsappUrl' => $whatsappUrl,
+                'subtotal' => $subtotal,
+                'total' => $subtotal,
+                'whatsappUrl' => $this->buildWhatsappUrl($validated, $subtotal, $prepared),
             ],
-            'message' => 'Pesanan diterima, menunggu konfirmasi admin.',
-        ], 201);
+            'message' => 'Pesanan siap dikirim ke admin via WhatsApp.',
+        ]);
     }
 
-    /**
-     * 'gateway': kirim otomatis via Fonnte (admin gak perlu ngapa-ngapain).
-     * 'manual': TIDAK dikirim dari server - balikin link wa.me biar CUSTOMER
-     * sendiri yg kirim dari WA-nya (jadi ada jejak chat di sisi customer juga,
-     * gak cuma lewat diam-diam di gateway admin).
-     * Return null kalau admin_whatsapp belum diisi (gak ada yg bisa dituju).
-     */
-    private function notifyAdminOfNewOrder(\App\Models\Order $order): ?string
+    /** @param  array<int,array{product:\App\Models\Product,qty:int,note:?string,unitPrice:int,options:\Illuminate\Support\Collection}>  $prepared */
+    private function buildWhatsappUrl(array $validated, int $subtotal, array $prepared): ?string
     {
         $adminPhone = trim((string) Setting::getValue('admin_whatsapp', ''));
         if ($adminPhone === '') {
@@ -123,46 +110,34 @@ class PublicOrderController extends Controller
         }
 
         // Harga per item + modifier (bukan cuma nama produk) SENGAJA ditampilkan -
-        // kalau dikirim manual via WA customer sendiri, ini jadi catatan/pengingat
-        // buat customer (mis. pilihan es/hot) - bukan cuma buat admin.
-        $lines = $order->items->map(function ($i) {
-            $modifiers = $i->modifiers->pluck('modifier_option_name')->join(', ');
-            $lineTotal = ($i->unit_price + $i->modifiers->sum('price_delta')) * $i->qty;
+        // ini pesan yg CUSTOMER sendiri kirim, jadi jadi pengingat buat dia juga
+        // (mis. pilihan es/hot), bukan cuma informasi buat admin.
+        $lines = collect($prepared)->map(function (array $entry) {
+            $modifiers = $entry['options']->pluck('name')->join(', ');
+            $lineTotal = ($entry['unitPrice'] + $entry['options']->sum('price_delta')) * $entry['qty'];
 
-            return "• {$i->qty}x {$i->product_name}".($modifiers !== '' ? " ({$modifiers})" : '')
+            return "• {$entry['qty']}x {$entry['product']->name}".($modifiers !== '' ? " ({$modifiers})" : '')
                 .' - Rp'.number_format($lineTotal, 0, ',', '.');
         })->implode("\n");
 
-        $fulfillment = $order->fulfillment_method === 'delivery'
-            ? "Diantar ke: {$order->delivery_address}"
+        $fulfillment = $validated['fulfillment_method'] === 'delivery'
+            ? "Diantar ke: {$validated['delivery_address']}"
             : 'Ambil sendiri';
 
         $storeName = Setting::getValue('store_name', 'kedai');
 
         $message = "☕ *Pesan ke {$storeName}!*\n\n"
-            ."Nama: {$order->customer_name}\n"
-            ."No. WA: {$order->customer_phone}\n"
+            ."Nama: {$validated['customer_name']}\n"
+            ."No. WA: {$validated['customer_phone']}\n"
             ."{$fulfillment}\n\n"
             ."{$lines}\n\n"
-            ."Subtotal: Rp".number_format((int) $order->subtotal, 0, ',', '.')
-            .($order->note ? "\nCatatan: {$order->note}" : '');
+            ."Subtotal: Rp".number_format($subtotal, 0, ',', '.')
+            .(($validated['note'] ?? null) ? "\nCatatan: {$validated['note']}" : '');
 
-        $method = Setting::getValue('admin_notification_method', 'gateway');
-
-        if ($method === 'manual') {
-            return 'https://wa.me/'.$this->normalizePhone($adminPhone).'?text='.rawurlencode($message);
-        }
-
-        try {
-            app(WhatsappGateway::class)->sendMessage($adminPhone, $message);
-        } catch (\Throwable $e) {
-            report($e);
-        }
-
-        return null;
+        return 'https://wa.me/'.$this->normalizePhone($adminPhone).'?text='.rawurlencode($message);
     }
 
-    /** Fonnte terima 08xx maupun 62xx; wa.me butuh format 62xx (tanpa +/0 di depan). */
+    /** wa.me butuh format 62xx (tanpa +/0 di depan). */
     private function normalizePhone(string $phone): string
     {
         $p = preg_replace('/[^0-9]/', '', $phone) ?? '';

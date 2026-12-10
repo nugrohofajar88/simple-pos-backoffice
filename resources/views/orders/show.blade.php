@@ -90,46 +90,6 @@
             </div>
         </div>
 
-        @if ($order->status === 'pending_confirmation')
-            <div class="mt-4 border-t border-outline-variant pt-3">
-                <h2 class="font-title-sm text-title-sm font-semibold text-on-surface mb-2">Konfirmasi Pesanan</h2>
-                <form method="POST" action="{{ route('orders.confirm', $order) }}" class="space-y-3">
-                    @csrf
-                    @if ($order->fulfillment_method === 'delivery')
-                        <div>
-                            <label class="block font-label-md text-label-md text-on-surface-variant mb-1">Ongkir</label>
-                            <input type="number" name="delivery_fee" min="0" step="500" placeholder="mis. 10000"
-                                   class="w-full rounded-lg border border-outline-variant px-3 py-2 text-body-md">
-                            <p class="mt-1 font-body-sm text-body-sm text-on-surface-variant">Kosongkan kalau gratis ongkir.</p>
-                        </div>
-                    @endif
-                    @if ($order->fulfillment_method === 'delivery')
-                        <button type="submit" formaction="{{ route('orders.propose-delivery-fee', $order) }}"
-                                class="w-full inline-flex items-center justify-center gap-1.5 border border-primary text-primary font-label-lg text-label-lg font-semibold px-4 py-2.5 rounded-xl">
-                            <span class="material-symbols-outlined text-title-md">chat</span> Tanya Ongkir ke Customer Dulu (WA)
-                        </button>
-                    @endif
-                    <button type="submit" class="w-full inline-flex items-center justify-center gap-1.5 bg-primary text-on-primary font-label-lg text-label-lg font-semibold px-4 py-2.5 rounded-xl">
-                        <span class="material-symbols-outlined text-title-md">check_circle</span> Konfirmasi & Kabari Customer (WA)
-                    </button>
-                </form>
-                <form method="POST" action="{{ route('orders.reject', $order) }}" class="mt-2"
-                      onsubmit="return confirm('Tolak pesanan {{ $order->order_number }}?')">
-                    @csrf
-                    <button type="submit" class="w-full font-label-lg text-label-lg text-error font-medium px-4 py-2">Tolak Pesanan</button>
-                </form>
-            </div>
-        @elseif ($order->status === 'confirmed')
-            <div class="mt-4 border-t border-outline-variant pt-3">
-                <form method="POST" action="{{ route('orders.complete', $order) }}">
-                    @csrf
-                    <button type="submit" class="w-full inline-flex items-center justify-center gap-1.5 bg-primary text-on-primary font-label-lg text-label-lg font-semibold px-4 py-2.5 rounded-xl">
-                        <span class="material-symbols-outlined text-title-md">task_alt</span> Tandai Selesai
-                    </button>
-                </form>
-            </div>
-        @endif
-
         <div class="mt-4 border-t border-outline-variant pt-3">
             <p class="font-body-sm text-body-sm text-on-surface-variant mb-2">
                 Item/harga/total gak bisa diedit — kalau ada yang salah di situ, hapus lalu buat order

@@ -33,57 +33,7 @@ class OrderCreationService
 
         return DB::transaction(function () use ($data, $source, $status, $fulfillmentMethod) {
             $now = now();
-            $subtotal = 0;
-            $hpp = 0;
-            $prepared = [];
-
-            foreach ($data['items'] as $itemInput) {
-                $qty = (int) ($itemInput['qty'] ?? 0);
-                if ($qty <= 0) {
-                    continue;
-                }
-
-                $product = Product::query()->findOrFail($itemInput['productId']);
-                $product->loadMissing('modifierGroups.options');
-
-                // whereIn dgn array kosong otomatis kembalikan collection kosong - aman.
-                $optionIds = $itemInput['modifierOptionIds'] ?? [];
-                $validGroupIds = $product->modifierGroups->pluck('id');
-                $selectedOptions = ModifierOption::query()->whereIn('id', $optionIds)->with('modifierGroup')->get()
-                    // Jaga-jaga: buang opsi yg gak milik produk ini (mis. payload dari state UI yg nyasar).
-                    ->filter(fn (ModifierOption $o) => $validGroupIds->contains($o->modifier_group_id))
-                    ->values();
-
-                foreach ($product->modifierGroups as $group) {
-                    if (! $group->is_required) {
-                        continue;
-                    }
-                    $hasSelection = $selectedOptions->contains(fn (ModifierOption $o) => $o->modifier_group_id === $group->id);
-                    if (! $hasSelection) {
-                        throw ValidationException::withMessages([
-                            'items' => "\"{$group->name}\" wajib dipilih untuk {$product->name}.",
-                        ]);
-                    }
-                }
-
-                $modifiersTotal = (int) $selectedOptions->sum('price_delta');
-                $unitPrice = (int) $product->base_price;
-                $lineTotal = ($unitPrice + $modifiersTotal) * $qty;
-                $subtotal += $lineTotal;
-                $hpp += (int) $product->cost_price * $qty;
-
-                $prepared[] = [
-                    'product' => $product,
-                    'qty' => $qty,
-                    'note' => $itemInput['note'] ?? null,
-                    'unitPrice' => $unitPrice,
-                    'options' => $selectedOptions,
-                ];
-            }
-
-            if (empty($prepared)) {
-                throw ValidationException::withMessages(['items' => 'Keranjang masih kosong.']);
-            }
+            ['subtotal' => $subtotal, 'hpp' => $hpp, 'prepared' => $prepared] = $this->calculateItems($data['items']);
 
             $order = Order::query()->create([
                 'order_number' => $this->generateOrderNumber($source),
@@ -124,6 +74,71 @@ class OrderCreationService
 
             return $order->load('items.modifiers');
         });
+    }
+
+    /**
+     * Validasi produk/modifier wajib + hitung subtotal/hpp - dipakai bareng create()
+     * (persist) dan PublicOrderController (cuma hitung, buat format pesan WA, gak
+     * nyimpen apa-apa ke DB).
+     *
+     * @param  array<int,array{productId:int,qty:int,note?:?string,modifierOptionIds?:array<int,int>}>  $items
+     * @return array{subtotal:int,hpp:int,prepared:array<int,array{product:Product,qty:int,note:?string,unitPrice:int,options:\Illuminate\Support\Collection}>}
+     */
+    public function calculateItems(array $items): array
+    {
+        $subtotal = 0;
+        $hpp = 0;
+        $prepared = [];
+
+        foreach ($items as $itemInput) {
+            $qty = (int) ($itemInput['qty'] ?? 0);
+            if ($qty <= 0) {
+                continue;
+            }
+
+            $product = Product::query()->findOrFail($itemInput['productId']);
+            $product->loadMissing('modifierGroups.options');
+
+            // whereIn dgn array kosong otomatis kembalikan collection kosong - aman.
+            $optionIds = $itemInput['modifierOptionIds'] ?? [];
+            $validGroupIds = $product->modifierGroups->pluck('id');
+            $selectedOptions = ModifierOption::query()->whereIn('id', $optionIds)->with('modifierGroup')->get()
+                // Jaga-jaga: buang opsi yg gak milik produk ini (mis. payload dari state UI yg nyasar).
+                ->filter(fn (ModifierOption $o) => $validGroupIds->contains($o->modifier_group_id))
+                ->values();
+
+            foreach ($product->modifierGroups as $group) {
+                if (! $group->is_required) {
+                    continue;
+                }
+                $hasSelection = $selectedOptions->contains(fn (ModifierOption $o) => $o->modifier_group_id === $group->id);
+                if (! $hasSelection) {
+                    throw ValidationException::withMessages([
+                        'items' => "\"{$group->name}\" wajib dipilih untuk {$product->name}.",
+                    ]);
+                }
+            }
+
+            $modifiersTotal = (int) $selectedOptions->sum('price_delta');
+            $unitPrice = (int) $product->base_price;
+            $lineTotal = ($unitPrice + $modifiersTotal) * $qty;
+            $subtotal += $lineTotal;
+            $hpp += (int) $product->cost_price * $qty;
+
+            $prepared[] = [
+                'product' => $product,
+                'qty' => $qty,
+                'note' => $itemInput['note'] ?? null,
+                'unitPrice' => $unitPrice,
+                'options' => $selectedOptions,
+            ];
+        }
+
+        if (empty($prepared)) {
+            throw ValidationException::withMessages(['items' => 'Keranjang masih kosong.']);
+        }
+
+        return ['subtotal' => $subtotal, 'hpp' => $hpp, 'prepared' => $prepared];
     }
 
     /** Kode sumber di nomor order: WEB (kasir admin), APP (self-order tamu). */

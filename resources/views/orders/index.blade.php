@@ -5,17 +5,6 @@
 @section('content')
     <h1 class="font-headline-sm text-headline-sm text-primary mb-4">Riwayat Order</h1>
 
-    @if ($pendingConfirmationCount > 0)
-        <a href="{{ route('orders.index', ['status' => 'pending_confirmation']) }}"
-           class="mb-6 flex items-center justify-between gap-3 rounded-xl bg-secondary-container px-4 py-3 shadow-sm hover:opacity-90">
-            <span class="flex items-center gap-2 font-label-lg text-label-lg font-semibold text-on-secondary-container">
-                <span class="material-symbols-outlined text-title-lg">notifications_active</span>
-                {{ $pendingConfirmationCount }} pesanan tamu menunggu konfirmasi
-            </span>
-            <span class="font-label-md text-label-md text-on-secondary-container">Lihat &rarr;</span>
-        </a>
-    @endif
-
     <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
         <div class="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-center justify-between">
             <div class="flex flex-col">

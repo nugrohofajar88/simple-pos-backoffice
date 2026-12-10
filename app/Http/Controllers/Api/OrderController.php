@@ -6,17 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderItemModifier;
-use App\Support\OrderConfirmationService;
 use App\Support\SyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class OrderController extends Controller
 {
-    public function __construct(
-        private readonly SyncService $sync,
-        private readonly OrderConfirmationService $confirmation
-    ) {
+    public function __construct(private readonly SyncService $sync)
+    {
     }
 
     public function index(Request $request): JsonResponse
@@ -29,15 +26,10 @@ class OrderController extends Controller
                     'id' => $o->id,
                     'orderNumber' => $o->order_number,
                     'status' => $o->status,
-                    'source' => $o->source,
                     'customerName' => $o->customer_name,
-                    'customerPhone' => $o->customer_phone,
                     'subtotal' => $o->subtotal,
                     'total' => $o->total,
                     'paymentMethod' => $o->payment_method,
-                    'fulfillmentMethod' => $o->fulfillment_method,
-                    'deliveryAddress' => $o->delivery_address,
-                    'deliveryFee' => $o->delivery_fee,
                     'note' => $o->note,
                     'createdAt' => $o->mobile_created_at->toIso8601String(),
                     'items' => $o->items->map(fn (OrderItem $i) => [
@@ -79,52 +71,5 @@ class OrderController extends Controller
         $order->delete();
 
         return response()->json(['deleted' => true]);
-    }
-
-    /** Konfirmasi pesanan tamu (self-order) dari mobile - sama logikanya dgn panel admin. */
-    public function confirm(Request $request, Order $order): JsonResponse
-    {
-        $validated = $request->validate([
-            'delivery_fee' => ['nullable', 'integer', 'min:0'],
-        ]);
-
-        try {
-            $order = $this->confirmation->confirm($order, (int) ($validated['delivery_fee'] ?? 0));
-        } catch (\RuntimeException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
-        }
-
-        return response()->json(['data' => ['status' => $order->status, 'total' => $order->total]]);
-    }
-
-    /**
-     * Tanya dulu ke customer soal ongkir+total via WA (TIDAK mengubah status order) -
-     * customer balas lewat chat biasa, admin baru confirm() beneran kalau sudah OK.
-     */
-    public function proposeDeliveryFee(Request $request, Order $order): JsonResponse
-    {
-        $validated = $request->validate([
-            'delivery_fee' => ['nullable', 'integer', 'min:0'],
-        ]);
-
-        try {
-            $this->confirmation->proposeDeliveryFee($order, (int) ($validated['delivery_fee'] ?? 0));
-        } catch (\RuntimeException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
-        }
-
-        return response()->json(['data' => ['sent' => true]]);
-    }
-
-    /** Tolak/batalkan pesanan tamu dari mobile. */
-    public function reject(Order $order): JsonResponse
-    {
-        try {
-            $order = $this->confirmation->reject($order);
-        } catch (\RuntimeException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
-        }
-
-        return response()->json(['data' => ['status' => $order->status]]);
     }
 }

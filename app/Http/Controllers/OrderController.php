@@ -4,17 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Support\OrderConfirmationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class OrderController extends Controller
 {
-    public function __construct(private readonly OrderConfirmationService $confirmation)
-    {
-    }
-
     public function index(Request $request): View
     {
         $filters = [
@@ -58,10 +53,6 @@ class OrderController extends Controller
 
         $paymentMethods = Order::query()->select('payment_method')->distinct()->orderBy('payment_method')->pluck('payment_method');
 
-        // Selalu hitung total sesungguhnya (TIDAK ikut filter aktif) - biar admin
-        // selalu lihat ada berapa pesanan tamu baru yg masuk, apa pun filter yg dipakai.
-        $pendingConfirmationCount = Order::query()->where('status', 'pending_confirmation')->count();
-
         return view('orders.index', [
             'orders' => $orders,
             'from' => $filters['from'],
@@ -70,7 +61,6 @@ class OrderController extends Controller
             'status' => $filters['status'],
             'search' => $filters['search'],
             'paymentMethods' => $paymentMethods,
-            'pendingConfirmationCount' => $pendingConfirmationCount,
             'stats' => [
                 'orderCount' => $orderCount,
                 'totalSales' => $totalSales,
@@ -103,68 +93,6 @@ class OrderController extends Controller
         $order->delete();
 
         return redirect()->route('orders.index')->with('status', 'Order dihapus.');
-    }
-
-    /**
-     * Konfirmasi pesanan tamu (self-order) - kalau diantar, ongkir diisi manual
-     * di sini (bukan hitung otomatis). Total dihitung ulang, lalu WA ke customer.
-     */
-    public function confirm(Request $request, Order $order): RedirectResponse
-    {
-        $validated = $request->validate([
-            'delivery_fee' => ['nullable', 'integer', 'min:0'],
-        ]);
-
-        try {
-            $this->confirmation->confirm($order, (int) ($validated['delivery_fee'] ?? 0));
-        } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
-        }
-
-        return back()->with('status', "Order {$order->order_number} dikonfirmasi & customer sudah dikabari via WA.");
-    }
-
-    /**
-     * Tanya dulu ke customer soal ongkir+total via WA (TIDAK mengubah status order) -
-     * customer balas lewat chat biasa, admin baru confirm() beneran kalau sudah OK.
-     */
-    public function proposeDeliveryFee(Request $request, Order $order): RedirectResponse
-    {
-        $validated = $request->validate([
-            'delivery_fee' => ['nullable', 'integer', 'min:0'],
-        ]);
-
-        try {
-            $this->confirmation->proposeDeliveryFee($order, (int) ($validated['delivery_fee'] ?? 0));
-        } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
-        }
-
-        return back()->with('status', "Perkiraan ongkir & total sudah dikirim ke customer via WA.");
-    }
-
-    /** Pesanan tamu yang sudah dikonfirmasi, ditandai selesai (sudah diambil/diantar). */
-    public function complete(Order $order): RedirectResponse
-    {
-        if ($order->status !== 'confirmed') {
-            return back()->with('error', 'Order ini belum dikonfirmasi.');
-        }
-
-        $order->update(['status' => 'completed']);
-
-        return back()->with('status', "Order {$order->order_number} ditandai selesai.");
-    }
-
-    /** Tolak/batalkan pesanan tamu (belum bayar apa pun, jadi cukup diubah statusnya). */
-    public function reject(Order $order): RedirectResponse
-    {
-        try {
-            $this->confirmation->reject($order);
-        } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
-        }
-
-        return back()->with('status', "Order {$order->order_number} dibatalkan.");
     }
 
     /** Benerin typo nama/no. WA pemesan - cuma label, gak mempengaruhi total/laporan. */
