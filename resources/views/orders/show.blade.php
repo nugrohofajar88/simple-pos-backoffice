@@ -103,6 +103,12 @@
                             <p class="mt-1 font-body-sm text-body-sm text-on-surface-variant">Kosongkan kalau gratis ongkir.</p>
                         </div>
                     @endif
+                    @if ($order->fulfillment_method === 'delivery')
+                        <button type="submit" formaction="{{ route('orders.propose-delivery-fee', $order) }}"
+                                class="w-full inline-flex items-center justify-center gap-1.5 border border-primary text-primary font-label-lg text-label-lg font-semibold px-4 py-2.5 rounded-xl">
+                            <span class="material-symbols-outlined text-title-md">chat</span> Tanya Ongkir ke Customer Dulu (WA)
+                        </button>
+                    @endif
                     <button type="submit" class="w-full inline-flex items-center justify-center gap-1.5 bg-primary text-on-primary font-label-lg text-label-lg font-semibold px-4 py-2.5 rounded-xl">
                         <span class="material-symbols-outlined text-title-md">check_circle</span> Konfirmasi & Kabari Customer (WA)
                     </button>

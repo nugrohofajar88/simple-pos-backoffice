@@ -36,6 +36,35 @@ class OrderConfirmationService
         return $order;
     }
 
+    /**
+     * Kirim perkiraan ongkir+total ke customer via WA, TANPA mengubah status
+     * order - cuma nanya dulu, biar customer bisa gak setuju (nego/batal)
+     * sebelum admin beneran confirm(). Customer balas lewat chat WA biasa
+     * (bukan tombol/link), admin yang baca balasannya lalu confirm() manual.
+     */
+    public function proposeDeliveryFee(Order $order, int $deliveryFee): void
+    {
+        if ($order->fulfillment_method !== 'delivery') {
+            throw new \RuntimeException('Order ini bukan pesanan antar, gak ada ongkir yang perlu dikonfirmasi.');
+        }
+
+        $phone = trim((string) $order->customer_phone);
+        if ($phone === '') {
+            throw new \RuntimeException('Order ini gak ada no. WA customer.');
+        }
+
+        $total = (int) $order->subtotal + $deliveryFee;
+
+        $message = "☕ Pesanan *{$order->order_number}* mau dikonfirmasi dulu nih:\n\n"
+            ."Subtotal: Rp".number_format((int) $order->subtotal, 0, ',', '.')
+            ."\nOngkir: Rp".number_format($deliveryFee, 0, ',', '.')
+            ."\n*Total: Rp".number_format($total, 0, ',', '.')."*\n\n"
+            ."Diantar ke: {$order->delivery_address}\n\n"
+            ."Kalau sudah OK, balas chat ini ya, nanti admin proses pesanannya 🙏";
+
+        $this->whatsapp->sendMessage($phone, $message);
+    }
+
     public function reject(Order $order): Order
     {
         if (! in_array($order->status, ['pending_confirmation', 'confirmed'], true)) {

@@ -97,6 +97,25 @@ class OrderController extends Controller
         return response()->json(['data' => ['status' => $order->status, 'total' => $order->total]]);
     }
 
+    /**
+     * Tanya dulu ke customer soal ongkir+total via WA (TIDAK mengubah status order) -
+     * customer balas lewat chat biasa, admin baru confirm() beneran kalau sudah OK.
+     */
+    public function proposeDeliveryFee(Request $request, Order $order): JsonResponse
+    {
+        $validated = $request->validate([
+            'delivery_fee' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        try {
+            $this->confirmation->proposeDeliveryFee($order, (int) ($validated['delivery_fee'] ?? 0));
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['data' => ['sent' => true]]);
+    }
+
     /** Tolak/batalkan pesanan tamu dari mobile. */
     public function reject(Order $order): JsonResponse
     {

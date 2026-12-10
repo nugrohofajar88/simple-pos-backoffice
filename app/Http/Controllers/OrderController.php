@@ -124,6 +124,25 @@ class OrderController extends Controller
         return back()->with('status', "Order {$order->order_number} dikonfirmasi & customer sudah dikabari via WA.");
     }
 
+    /**
+     * Tanya dulu ke customer soal ongkir+total via WA (TIDAK mengubah status order) -
+     * customer balas lewat chat biasa, admin baru confirm() beneran kalau sudah OK.
+     */
+    public function proposeDeliveryFee(Request $request, Order $order): RedirectResponse
+    {
+        $validated = $request->validate([
+            'delivery_fee' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        try {
+            $this->confirmation->proposeDeliveryFee($order, (int) ($validated['delivery_fee'] ?? 0));
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('status', "Perkiraan ongkir & total sudah dikirim ke customer via WA.");
+    }
+
     /** Pesanan tamu yang sudah dikonfirmasi, ditandai selesai (sudah diambil/diantar). */
     public function complete(Order $order): RedirectResponse
     {
