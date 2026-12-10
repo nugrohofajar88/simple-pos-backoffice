@@ -122,16 +122,24 @@ class PublicOrderController extends Controller
             return null;
         }
 
-        $lines = $order->items->map(
-            fn ($i) => "• {$i->qty}x {$i->product_name}"
-        )->implode("\n");
+        // Harga per item + modifier (bukan cuma nama produk) SENGAJA ditampilkan -
+        // kalau dikirim manual via WA customer sendiri, ini jadi catatan/pengingat
+        // buat customer (mis. pilihan es/hot) - bukan cuma buat admin.
+        $lines = $order->items->map(function ($i) {
+            $modifiers = $i->modifiers->pluck('modifier_option_name')->join(', ');
+            $lineTotal = ($i->unit_price + $i->modifiers->sum('price_delta')) * $i->qty;
+
+            return "• {$i->qty}x {$i->product_name}".($modifiers !== '' ? " ({$modifiers})" : '')
+                .' - Rp'.number_format($lineTotal, 0, ',', '.');
+        })->implode("\n");
 
         $fulfillment = $order->fulfillment_method === 'delivery'
             ? "Diantar ke: {$order->delivery_address}"
             : 'Ambil sendiri';
 
-        $message = "☕ *Pesanan Baru Masuk!*\n\n"
-            ."No. Pesanan: *{$order->order_number}*\n"
+        $storeName = Setting::getValue('store_name', 'kedai');
+
+        $message = "☕ *Pesan ke {$storeName}!*\n\n"
             ."Nama: {$order->customer_name}\n"
             ."No. WA: {$order->customer_phone}\n"
             ."{$fulfillment}\n\n"
